@@ -1,0 +1,1 @@
+{ "version": 1, "include": ["/fm/*", "/room", "/room/*", "/shelf", "/shelf/*"], "exclude": [] }

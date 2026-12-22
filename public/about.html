@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About this map editor</title>
+<link rel="icon" href="./favicon.svg">
+<style>body { margin: 0 auto; max-width: 680px; padding: 32px 20px 60px; background: #0b0e18; color: #e6eaf8; font: 16px/1.6 system-ui, sans-serif; } a { color: #ffd23f; } h2 { margin-top: 28px; font-size: 19px; } code { color: #c9d2ef; } footer { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 40px; }</style>
+</head>
+<body>
+<h1>About this map editor</h1>
+<p>This is an unofficial fan project for people who make maps for the classic flat capture the flag game with rolling balls. It is not made by, run by or connected to the makers of that game or of Fortunate Maps, and it uses none of that game's pictures.</p>
+<h2>Your work</h2>
+<p>Everything stays in your browser. There is no account and nothing is counted. Your maps are sent nowhere unless you press "Draw together" or "My maps on other devices". Your maps live in this browser's storage, so clearing the browser's data deletes them. Save a map to a file to keep it for good. A copied link holds the whole map inside the address.</p>
+<h2>Files</h2>
+<p>A map is a pair: a PNG with one pixel for each tile and a JSON with gates, wires, portals, spawn points and marsballs. A pair you open and save again without changes has the same pixels and the same JSON values. Parts of a file this editor does not know are kept.</p>
+<h2>All your maps in one file</h2>
+<p>"Save all my maps to a file" in "My maps" makes one zip file on your computer. "Add maps from a file" reads it again, here or on another computer. A map you have already is not brought in twice, and nothing is written over. Any site may read or write such a file: it holds <code>maps/001-name.png</code> and <code>maps/001-name.json</code> for each map, and an <code>index.json</code> with <code>"format": "classic-maps"</code>, <code>"version": 1</code> and a list <code>"maps"</code>. Each entry has <code>file</code>, <code>name</code> and <code>author</code>, and may have <code>folder</code>, <code>changed</code> and <code>basedOn</code>.</p>
+<h2>Drawing together</h2>
+<p>"Draw together" puts a copy of the map in a shared room on the site you opened this page from, if that site runs the room service. Everybody with its link can see and change it, up to 12 at once. The room keeps the map, the last 30 lines of chat and the names people typed with them. It is deleted 30 days after its last use. "My maps on other devices" keeps your maps there behind a private link, until a year after you last used them.</p>
+<h2>Maps from Fortunate Maps</h2>
+<p>When you open a map by its number or search for one, the site asks Fortunate Maps for just that and passes it on to you. Only the number or the words you typed are sent. The maps belong to the people who made them: their name stays in the file, and a copy you change says what it is based on.</p>
+<h2>The test game</h2>
+<p>The test game and its bots run in your browser. They are close to the classic game but are not that game: they know no marsballs, no gravity and no potato flags, and a button lets go at once. So play your map there too before you call it done.</p>
+<h2>Credits</h2>
+<p>The test game is <a href="https://github.com/OpenTagGames/rolling-flags-rs">Rolling flags in Rust</a>, MIT, with Box2D by Erin Catto, MIT. Its pictures are from <a href="https://github.com/OpenTagGames/flag-texture-packs">Flag texture packs</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The font is Inter, SIL Open Font License. All licences are in <a href="./licenses.txt">licenses.txt</a>. The code of this editor is <a href="https://github.com/OpenTagGames/map-editor">on GitHub</a>, MIT.</p>
+<p><a href="./index.html">Back to the editor</a></p>
+<footer><a href="https://opentaggames.github.io/map-finder/">Map finder</a> <a aria-current="page">Map editor</a> <a href="https://opentaggames.github.io/flag-texture-packs/">Texture packs</a> <a href="https://opentaggames.github.io/rolling-flags/">Rolling flags in TypeScript</a> <a href="https://opentaggames.github.io/rolling-flags-rs/">Rolling flags in Rust</a> <a href="https://github.com/OpenTagGames">Code on GitHub</a></footer>
+</body>
+</html>

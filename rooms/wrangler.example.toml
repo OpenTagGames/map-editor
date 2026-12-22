@@ -1,0 +1,28 @@
+# The rooms of "Draw together". Copy this file to rooms/wrangler.toml and change the name. The service has no address of
+# its own: only the page's site reaches it.
+name = "my-map-rooms"
+main = "../dist-rooms/room.js"
+compatibility_date = "2026-08-01"
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "SHELVES"
+class_name = "Shelf"
+
+[[durable_objects.bindings]]
+name = "METER"
+class_name = "Meter"
+
+# For all rooms together, each day (UTC): seconds awake and messages. Over it, drawing together rests until midnight.
+[vars]
+SECONDS_A_DAY = "72000"
+MESSAGES_A_DAY = "500000"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Shelf", "Meter"]

@@ -1,0 +1,50 @@
+[
+ {
+  "file": "twin-wells",
+  "name": "Twin Wells",
+  "kind": "two flags",
+  "maker": "Rolling flags",
+  "when": "ours",
+  "link": null
+ },
+ {
+  "file": "open-court",
+  "name": "Open Court",
+  "kind": "two flags",
+  "maker": "Rolling flags",
+  "when": "ours",
+  "link": null
+ },
+ {
+  "file": "crossroads",
+  "name": "Crossroads",
+  "kind": "neutral flag",
+  "maker": "Rolling flags",
+  "when": "ours",
+  "link": null
+ },
+ {
+  "file": "two-doors",
+  "name": "Two Doors",
+  "kind": "two flags",
+  "maker": "Rolling flags",
+  "when": "ours",
+  "link": null
+ },
+ {
+  "file": "the-locks",
+  "name": "The Locks",
+  "kind": "neutral flag",
+  "maker": "Rolling flags",
+  "when": "ours",
+  "link": null
+ },
+ {
+  "file": "diamonds",
+  "name": "Diamonds",
+  "kind": "two flags",
+  "maker": "Rolling flags",
+  "when": "ours",
+  "link": null
+ }
+]

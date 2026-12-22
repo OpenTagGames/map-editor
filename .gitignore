@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-rooms/
+maps-list/
+.rooms/
+shots/
+.DS_Store
+wrangler.toml

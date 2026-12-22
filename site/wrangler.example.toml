@@ -1,0 +1,15 @@
+# The page as a site with "Draw together" and "Open a map by number". Copy this file to wrangler.toml in the project's folder, change the
+# name, and see "Put it online" in the README. script_name is the name in rooms/wrangler.example.toml.
+name = "my-map-editor"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-08-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+script_name = "my-map-rooms"
+
+[[durable_objects.bindings]]
+name = "SHELVES"
+class_name = "Shelf"
+script_name = "my-map-rooms"
