@@ -398,6 +398,67 @@ try {
     'a map kept by an older version is brought over, and the old entry stays',
   );
   await o.context().close();
+  /* no size to set: past an edge the map grows, and what is empty goes again */
+  const z = await open(undefined, home, { guide: 1 });
+  await z
+    .locator('.guide')
+    .getByText('Skip')
+    .click({ timeout: 1000 })
+    .catch(() => {});
+  await z.keyboard.press('-');
+  const z0 = await map(z),
+    still = await spot(z, 0, 0);
+  await z.keyboard.press('4');
+  await click(z, -3, 5);
+  let z1 = await map(z);
+  is(z1.w === z0.w + 3 && z1.h === z0.h && at(z1, 0, 5) === '*' && at(z1, 3, 0) === '#', 'a piece past the left edge: the map grows there');
+  is(
+    (await spot(z, 3, 0)).every((v, i) => Math.abs(v - still[i]) < 1),
+    'and the picture stays where it was',
+  );
+  await z.keyboard.press('Control+z');
+  await wait(z);
+  is(
+    (await map(z)).t === z0.t && (await spot(z, 0, 0)).every((v, i) => Math.abs(v - still[i]) < 1),
+    'undo takes both back in one step, and the picture stays',
+  );
+  await z.keyboard.press('Control+Shift+z');
+  await wait(z);
+  is((await map(z)).t === z1.t, 'redo too');
+  await z.keyboard.press('Control+z');
+  await z.keyboard.press('1');
+  await drag(z, [34, 10], [39, 12]);
+  z1 = await map(z);
+  is(z1.w === z0.w + 4 && at(z1, 39, 12) === '#' && at(z1, 37, 11) === '#', 'one stroke out over the right edge stays one line');
+  await z.locator('#options select').last().selectOption('lr');
+  await z.keyboard.press('u');
+  await drag(z, [-2, 3], [-1, 4]);
+  z1 = await map(z);
+  is(z1.w === z0.w + 8 && at(z1, 0, 3) === '#' && at(z1, z1.w - 1, 3) === '#', 'with symmetry both sides grow alike');
+  await shot(z, 'grown-1440');
+  await z.locator('#options select').last().selectOption('none');
+  await z.keyboard.press('v');
+  await drag(z, [0, 3], [1, 4]);
+  await z.keyboard.press('Shift+Delete');
+  await wait(z);
+  await z.keyboard.press('Escape');
+  const z2 = await map(z);
+  await z.keyboard.press('Control+s');
+  await wait(z);
+  z1 = await map(z);
+  is(z1.w === z2.w - 2 && at(z1, 0, 0) === '#', 'the empty edge goes when you save');
+  await z.getByText('Save to files', { exact: true }).click();
+  const png = (await downloads(z, 1, () => z.getByText('Only the PNG').click()))[0],
+    head = readFileSync(png);
+  is(head.readUInt32BE(16) === z1.w && head.readUInt32BE(20) === z1.h, 'the file has the same size');
+  await z.keyboard.press('Escape');
+  await z.locator('.panes button').nth(1).click();
+  await z.getByLabel('One more, at the top').click();
+  await z.keyboard.press('Control+s');
+  await wait(z);
+  is((await map(z)).h === z1.h + 1, 'a size set by hand stays');
+  await shot(z, 'size-1440');
+  await z.context().close();
   /* a phone */
   const s = await open({ width: 390, height: 844 }, home, null, true);
   await shot(s, 'first-390');
@@ -446,6 +507,14 @@ try {
     await a.keyboard.press('Control+z');
     await wait(a, 900);
     is(at(await map(b), 17, 5) === '.' && at(await map(b), 17, 12) === '*', 'undo takes back only your own');
+    /* both past the same edge at once */
+    const w0 = (await map(a)).w;
+    await a.keyboard.press('4');
+    await b.keyboard.press('4');
+    await Promise.all([click(a, -2, 4), click(b, -2, 8)]);
+    await wait(a, 1200);
+    const [ga, gb] = [await map(a), await map(b)];
+    is(ga.t === gb.t && ga.w === w0 + 2 && at(ga, 0, 4) === '*' && at(ga, 0, 8) === '*', 'two people past the same edge at once: one larger map with both pieces');
     await shot(a, 'together-1440');
   } finally {
     service.removeAllListeners('exit');

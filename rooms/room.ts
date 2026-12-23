@@ -220,6 +220,8 @@ export class Room implements DurableObject {
         you: me.id,
         q: this.k.q,
         g: this.k.g,
+        /* the sizes it had, so that what a page drew while it was away finds its place */
+        moves: this.k.moves,
         doc: this.b.doc(),
         chat: this.k.chat,
         last: this.k.last.find((l) => l[0] === cid)?.[1] ?? 0,

@@ -2,7 +2,7 @@
    "Rolling flags in Rust" as it is. The map goes over in the address after #map=, as that game takes maps from links. */
 import { deflate, b64 } from '../files/pair';
 import { errors } from '../check/checks';
-import { map } from '../window/state';
+import { outgoing } from '../window/state';
 import { closeWindow, h, say, btn } from '../window/dom';
 import { forGame, notInGame } from './engine';
 import { mode, stop } from './ball';
@@ -14,7 +14,7 @@ document.body.append(stage);
 export const testing = () => !stage.hidden;
 
 export async function test() {
-  const m = map(),
+  const m = outgoing(),
     bad = errors(m);
   if (bad.length) return say(bad[0], { bad: true });
   if (mode !== 'off') stop();

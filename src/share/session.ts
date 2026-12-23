@@ -2,7 +2,7 @@
    room's order decides, and yours are laid on top until it has them. Undo takes back your own changes only, and leaves
    alone what somebody else has changed since. Loaded when somebody draws together. */
 import { Board, diff, movePatch, nothing, type Patch, type Size } from '../map/slots';
-import type { MapDoc } from '../map/map';
+import { SIDE_MAX, type MapDoc } from '../map/map';
 
 export interface Person {
   id: number;
@@ -20,11 +20,15 @@ interface Step {
   size?: Size;
   n?: number;
 }
+/* z with grew: the map got larger because you drew past an edge. That shows at once, and everything after it in the
+   list means the larger map, so it waits until the room has the size too. */
 interface Sent {
   n: number;
   g: number;
   p?: Patch;
   z?: Size;
+  grew?: boolean;
+  out?: boolean;
   q?: number;
 }
 interface Seen {
@@ -85,11 +89,13 @@ export class Session {
     try {
       const v = JSON.parse(localStorage.getItem(`ce.w.${room}`) ?? 'null') as { cid: string; g: number; l: Sent[] } | null;
       if (v?.cid === cid && Array.isArray(v.l)) {
-        this.open = v.l;
+        this.open = v.l.map((s) => ({ ...s, out: false }));
         this.n = Math.max(0, ...v.l.map((s) => s.n));
         if (had && Number.isInteger(v.g)) {
           this.g = v.g;
           this.base = Board.of(had);
+          /* it was kept with its larger size, and that is in the list too */
+          for (const s of [...v.l].reverse()) if (s.z && s.grew) this.base.resize(s.z.map((k) => 0 - k) as Size);
         }
       }
     } catch {
@@ -221,6 +227,19 @@ export class Session {
   private send(m: unknown) {
     if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m));
   }
+  /* sends what may go: all up to a size that has no answer yet */
+  private flow() {
+    if (this.state !== 'on') return;
+    for (const s of this.open) {
+      if (!s.out) {
+        s.out = true;
+        /* a size set by hand is meant for the map as it was then */
+        if (!s.z || s.grew) s.g = this.g;
+        this.ship(s);
+      }
+      if (s.grew) return;
+    }
+  }
   private ship(s: Sent) {
     if (!this.eye) {
       const { n } = s;
@@ -230,14 +249,64 @@ export class Session {
   }
   /* the map as you see it: the room's, and yours on top */
   view(): MapDoc {
-    const b = this.base!.copy();
-    for (const s of this.open) if (s.p) b.apply(s.p);
-    return b.doc();
+    return this.top().doc();
   }
   private top(): Board {
     const b = this.base!.copy();
-    for (const s of this.open) if (s.p) b.apply(s.p);
+    for (const s of this.open)
+      if (s.p) b.apply(s.p);
+      else if (s.grew) b.resize(s.z!);
     return b;
+  }
+  /* The room's map changed its size by z and is w by h now: what is yours and not there yet moves along. Where you grew
+     the same side at the same time, you both get one larger edge and not two. Says how far things moved for you.
+     but: a step that knows it already. */
+  private moveMine(z: Size, g: number, w: number, h: number, but = -1): Size {
+    const left = [...z];
+    let [dx, dy] = z;
+    for (const o of this.open) {
+      if (o.p) {
+        o.p = movePatch(o.p, [dx, dy, 0, 0], w, h);
+        o.g = g;
+      } else if (o.grew) {
+        const was = o.z!,
+          now = was.map((v, i) => (v ? Math.max(0, v - left[i]) : 0)) as Size;
+        left.forEach((v, i) => (left[i] = was[i] ? Math.max(0, v - was[i]) : v));
+        const over = (side: number, a: number, b: number) => {
+          for (let n = side + now[a] + now[b] - SIDE_MAX; n > 0; n--) now[now[b] ? b : a]--;
+        };
+        over(w, 0, 2);
+        over(h, 1, 3);
+        o.z = now;
+        dx += now[0] - was[0];
+        dy += now[1] - was[1];
+        w += now[0] + now[2];
+        h += now[1] + now[3];
+      }
+    }
+    this.moveSteps([dx, dy, 0, 0], w, h, but);
+    return [dx, dy, 0, 0];
+  }
+  private moveSteps(z: Size, w: number, h: number, but = -1) {
+    for (const l of [this.back, this.forth])
+      for (const e of l)
+        if (e.n !== but) {
+          e.set = movePatch(e.set, z, w, h);
+          e.was = movePatch(e.was, z, w, h);
+        }
+  }
+  /* growing that is not needed any more goes; the rest gets new numbers, for the room takes each number once */
+  private renumber() {
+    this.open = this.open.filter((o) => !o.grew || o.z!.some((v) => v > 0));
+    const i = this.open.findIndex((o) => o.grew);
+    if (i < 0) return;
+    for (const o of this.open.slice(i)) {
+      const n = ++this.n;
+      for (const e of this.back) if (e.n === o.n) e.n = n;
+      if (this.after?.n === o.n) this.after.n = n;
+      o.n = n;
+      o.out = false;
+    }
   }
   private hear(m: {
     t: string;
@@ -245,6 +314,7 @@ export class Session {
     you: number;
     q: number;
     g: number;
+    moves?: { g: number; z: Size; w: number; h: number }[];
     doc: MapDoc;
     chat: Line[];
     last: number;
@@ -271,6 +341,8 @@ export class Session {
         clearTimeout(this.eye);
         this.eye = 0;
         this.you = m.you;
+        const had = !!this.base,
+          from = this.g;
         this.g = m.g;
         this.base = Board.of(m.doc);
         this.chat = m.chat;
@@ -280,10 +352,31 @@ export class Session {
         this.mine = '';
         /* what it does not have, it gets again: a change on its way when the line broke, or one the room had not written down */
         this.n = Math.max(this.n, m.last);
-        this.open = [...this.late, ...this.open].filter((s) => s.n > m.last);
+        const lost = this.late.filter((s) => s.n > m.last && s.p);
+        /* growing stays in the list even when the room took it: moveMine() then finds it done */
+        this.open = this.open.filter((s) => s.n > m.last || s.grew);
         this.late = [];
-        for (const s of this.open) this.ship(s);
-        this.on.doc(this.view());
+        const moves = (m.moves ?? []).filter((v) => v.g > from);
+        let by: Size | undefined;
+        if (had && moves.length === m.g - from) {
+          for (const v of moves) {
+            for (const s of lost) if (s.g < v.g) ((s.p = movePatch(s.p!, v.z, v.w, v.h)), (s.g = v.g));
+            const [x, y] = this.moveMine(v.z, v.g, v.w, v.h);
+            by = [(by?.[0] ?? 0) + x, (by?.[1] ?? 0) + y, 0, 0];
+          }
+        } else if (this.open.some((s) => s.grew)) {
+          /* away for so long that nobody knows any more where it would go */
+          this.open = this.open.slice(
+            0,
+            this.open.findIndex((s) => s.grew),
+          );
+          this.on.say('What you drew past the edge while you were away did not fit the shared map any more, so it was taken back.');
+        }
+        this.renumber();
+        this.open = [...lost, ...this.open];
+        for (const s of this.open) s.out = false;
+        this.flow();
+        this.on.doc(this.view(), by);
         this.on.look();
         return;
       }
@@ -291,26 +384,29 @@ export class Session {
       case 'size':
       case 'no': {
         const own = m.t === 'no' || m.by === this.you,
-          i = own ? this.open.findIndex((s) => s.n === m.n) : -1,
-          s = i >= 0 ? this.open.splice(i, 1)[0] : null;
-        if (s && m.t !== 'no') this.late.push({ ...s, q: m.q });
+          i = own ? this.open.findIndex((s) => s.n === m.n) : -1;
+        if (m.t === 'no' && this.open[i]?.grew && this.open[i].g !== this.g) {
+          /* somebody else's size came first; yours was fitted to it when theirs came in, and goes again */
+          this.renumber();
+          this.flow();
+          return;
+        }
+        const s = i >= 0 ? this.open.splice(i, 1)[0] : null;
+        /* (the room writes a size down at once) */
+        if (s?.p && m.t !== 'no') this.late.push({ ...s, q: m.q });
         if (m.t === 'op') this.base!.apply(m.p);
+        let by: Size | undefined;
         if (m.t === 'size') {
           this.base!.resize(m.z);
           this.g = m.g;
-          const { w, h } = this.base!,
-            go = (p: Patch) => movePatch(p, m.z, w, h);
-          for (const o of this.open) if (o.p) ((o.p = go(o.p)), (o.g = m.g));
-          for (const l of [this.back, this.forth])
-            for (const e of l)
-              if (!own || e.n !== m.n) {
-                e.set = go(e.set);
-                e.was = go(e.was);
-              }
+          if (s?.grew) for (const o of this.open) o.g = m.g;
+          else by = this.moveMine(m.z, m.g, this.base!.w, this.base!.h, own ? m.n : -1);
         }
         if (m.t === 'no' && s?.z) this.back = this.back.filter((e) => e.n !== m.n);
         if (m.t === 'no') this.on.say('That change did not fit the shared map any more, so it was taken back.');
-        if (!own || m.t !== 'op') this.on.doc(this.view(), m.t === 'size' ? m.z : undefined, own);
+        /* where you grew yourself you see it already */
+        if (!own || (m.t !== 'op' && !s?.grew)) this.on.doc(this.view(), by, own);
+        this.flow();
         if (this.after?.n === m.n && own) {
           const a = this.after;
           this.after = null;
@@ -352,9 +448,8 @@ export class Session {
     }
   }
   private put(p: Patch) {
-    const s: Sent = { n: ++this.n, g: this.g, p };
-    this.open.push(s);
-    this.ship(s);
+    this.open.push({ n: ++this.n, g: this.g, p });
+    this.flow();
     if (this.state !== 'on') this.note();
   }
   /* a change you made: from the map you started it on to the map after it */
@@ -362,17 +457,30 @@ export class Session {
     if (!this.base) return false;
     return this.patch(diff(from, to));
   }
-  patch(set: Patch): boolean {
+  /* size: what the map moved by just now, for the page */
+  patch(set: Patch, size?: Size): boolean {
     if (!this.base) return false;
     if (nothing(set)) {
-      this.on.doc(this.view());
+      this.on.doc(this.view(), size);
       return true;
     }
     this.back.push({ set, was: this.top().at(set) });
     if (this.back.length > 200) this.back.shift();
     this.forth = [];
     this.put(set);
-    this.on.doc(this.view());
+    this.on.doc(this.view(), size);
+    return true;
+  }
+  /* room for what you draw past an edge: at once here, and in the room as soon as it can be */
+  grow(z: Size): boolean {
+    if (!this.base) return false;
+    const last = this.open[this.open.length - 1];
+    if (last?.grew && !last.out) last.z = last.z!.map((v, i) => v + z[i]) as Size;
+    else this.open.push({ n: ++this.n, g: this.g, z: [...z], grew: true });
+    const { w, h } = this.top();
+    this.moveSteps(z, w, h);
+    this.flow();
+    if (this.state !== 'on') this.note();
     return true;
   }
   size(z: Size) {
@@ -389,17 +497,17 @@ export class Session {
     /* what falls off the edge comes back with undo */
     this.back.push({ set: { T: [], S: [] }, was: diff(cut.doc(), b.doc()), size: inv, n: this.n + 1 });
     this.forth = [];
-    this.grow(z);
+    this.resize(z);
   }
-  private grow(z: Size, go?: () => void) {
-    const s: Sent = { n: ++this.n, g: this.g, z };
-    this.open.push(s);
-    if (go) this.after = { n: s.n, go };
-    this.ship(s);
+  private resize(z: Size, go?: () => void) {
+    const n = ++this.n;
+    this.open.push({ n, g: this.g, z });
+    if (go) this.after = { n, go };
+    this.flow();
   }
   /* a size of yours the room has not answered yet */
   get sizing() {
-    return this.open.some((s) => !!s.z);
+    return this.open.some((s) => !!s.z && !s.grew);
   }
   get canUndo() {
     return this.back.length > 0;
@@ -431,7 +539,7 @@ export class Session {
       again.resize(inv);
       const lost = diff(again.doc(), b.doc()),
         { was } = s;
-      this.grow(z, () => {
+      this.resize(z, () => {
         to.push({ set: { T: [], S: [] }, was: lost, size: inv });
         if (!nothing(was)) {
           this.put(was);

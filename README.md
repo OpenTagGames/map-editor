@@ -9,6 +9,7 @@ An editor for maps of capture the flag with rolling balls, in the PNG and JSON f
 - Paint, line, box, outline, fill, wires, stamps, symmetry while you draw in seven ways, tabs, history, earlier versions
 - Press E and play from where you point. Press T and roll while you go on drawing
 - A list of what is wrong with a map, with a button that mends it; lanes, chase lines, where a boost throws a ball, ten quick games between bots
+- No size to set: draw past an edge and the map grows, and empty edges go when you save
 - Opens and saves pairs without changing anything it does not know
 - Works without the internet, with keyboard and mouse, and on a phone
 
@@ -39,7 +40,7 @@ It is plain TypeScript without a framework. `npm run dev` shows changes at once.
 
 | Folder | What is in it |
 |---|---|
-| `src/map/` | what a map is: `map.ts` (tiles, wires, portals, one change), `pieces.ts` (all pieces), `symmetry.ts`, `slots.ts` (a map as many small places, for drawing together) |
+| `src/map/` | what a map is: `map.ts` (tiles, wires, portals, one change), `pieces.ts` (all pieces), `symmetry.ts`, `auto-size.ts` (how much a map grows or loses at each side), `slots.ts` (a map as many small places, for drawing together) |
 | `src/files/` | `pair.ts` (PNG and JSON), `maps-file.ts` (many maps in one zip), `store.ts` (what the browser keeps), `open.ts` (files, links, pasting), `older.ts` (maps of the editor's first versions) |
 | `src/view/` | `draw.ts`: how each piece looks |
 | `src/check/` | `checks.ts` (what is wrong with a map), `paths.ts` (lanes, chases, long boosts) |
@@ -49,7 +50,7 @@ It is plain TypeScript without a framework. `npm run dev` shows changes at once.
 | `public/game/` | the test game: the page of [Rolling flags in Rust](https://github.com/OpenTagGames/rolling-flags-rs) as it is, with only that project's own six maps |
 | `rooms/` | the service for drawing together |
 | `site/` | the small function that asks the map site, and the settings of the page's host |
-| `tools/` | build, local server, and `check.mjs`, which uses the whole editor in a browser |
+| `tools/` | build, local server, `check-sizes.mjs`, which lets several people change sizes at once over slow lines, and `check.mjs`, which uses the whole editor in a browser |
 
 A map is never changed in place. An `Edit` makes the next one, `change()` in `state.ts` puts it on the screen as one step of undo, and everything that shows something listens with `onChange()`.
 

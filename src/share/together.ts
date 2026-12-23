@@ -2,11 +2,12 @@
    there. Works only where that service runs; see "Drawing together" in the README. */
 import { diff, movePatch, nothing, type Patch } from '../map/slots';
 import type { MapDoc } from '../map/map';
+import { sized } from '../map/auto-size';
 import { links } from '../files/open';
 import * as store from '../files/store';
-import { overlay, pan, pointer, redraw, stage, view } from '../window/canvas';
+import { overlay, pointer, redraw, stage } from '../window/canvas';
 import { btn, copyText, fill, h, askText, say, wrong } from '../window/dom';
-import { changed, map, onChange, openTab, saveNow, shared, show, state, tab } from '../window/state';
+import { changed, map, movedBy, onChange, openTab, saveNow, shared, show, state, tab } from '../window/state';
 import { resizing } from '../window/select';
 import { drawing } from '../window/tools';
 import { rollingBall } from '../play/ball';
@@ -43,14 +44,13 @@ function send() {
 function heard(size?: [number, number, number, number]) {
   const p = mine(size),
     fresh = !shown;
-  if (p) {
-    now!.s.patch(p);
-    return;
-  }
+  /* (patch() calls this again, with nothing left that is yours) */
+  if (p) now!.s.patch(p, size);
+  if (p) return;
   const m = now!.s.view();
   show(m);
   shown = m;
-  if (size) pan(-size[0] * view.scale, -size[1] * view.scale);
+  if (size) movedBy(size[0], size[1]);
   if (fresh) changed('tab');
 }
 async function enter(id: string) {
@@ -81,6 +81,13 @@ async function enter(id: string) {
   now = { id, room: room.r, s };
   shared.undo = (back) => (back ? s.undo() : s.redo());
   shared.can = (back) => (back ? s.canUndo : s.canRedo);
+  /* the room and this page get larger together; what is being drawn stays yours until it is finished */
+  shared.grow = (z) => {
+    if (now?.s !== s || !shown || map().w !== shown.w || map().h !== shown.h || !s.grow(z)) return false;
+    shown = sized(shown, z);
+    show(sized(map(), z));
+    return true;
+  };
   resizing.with = (z) => {
     send();
     s.size(z);
@@ -93,7 +100,7 @@ export function leave(comesBack: boolean) {
     t = state.tabs.find((q) => q.id === id);
   now = null;
   shown = null;
-  shared.undo = shared.can = resizing.with = null;
+  shared.undo = shared.can = shared.grow = resizing.with = null;
   s.close(comesBack);
   if (!comesBack) store.setRoom(id, null);
   /* the steps from in there would put a whole older map back */

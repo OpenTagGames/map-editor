@@ -5,7 +5,7 @@ import * as store from '../files/store';
 import { togglePlay, toggleRoll } from '../play/ball';
 import { fit, view, zoom } from './canvas';
 import { askText, say } from './dom';
-import { change, closeTab, map, name, openTab, saveNow, set, state, tab } from './state';
+import { change, closeTab, map, name, openTab, saveNow, set, state, tab, trimNow } from './state';
 
 export function rename(to: string) {
   const m = map(),
@@ -23,6 +23,7 @@ export function duplicateMap() {
   say(`"${n}" is open in a new tab.`);
 }
 export function save() {
+  trimNow();
   tab().kept = true;
   saveNow();
   say('Saved in this browser. Save it to files to keep it for good.');

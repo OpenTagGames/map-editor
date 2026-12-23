@@ -5,7 +5,7 @@ import { checked, fromPair, jsonText, readPng, toPicture, withNames, writePng } 
 import { links } from '../files/open';
 import { based, marked, type MapDoc } from '../map/map';
 import { check } from '../check/checks';
-import { map, openTab } from '../window/state';
+import { openTab, outgoing } from '../window/state';
 import { btn, closeWindow, copyText, fill, give, h, openWindow, say } from '../window/dom';
 
 const SITE = 'https://fortunatemaps.herokuapp.com';
@@ -185,7 +185,7 @@ export async function savePair(m: MapDoc) {
   setTimeout(() => give(json, `${f}.json`, 'application/json'), 250);
 }
 export function sendOut() {
-  const m = map(),
+  const m = outgoing(),
     from = based(m),
     i = withNames(m.j).info!,
     f = fileName(m),

@@ -3,7 +3,7 @@
 import { at, spawnsOf, targetsOf, unkey, type MapDoc } from '../map/map';
 import { BLUE, GREEN, RED, YEL, flag } from '../view/draw';
 import { canvas, hover, overlay, pan, redraw, size, view, zoom } from '../window/canvas';
-import { changed, map, onChange } from '../window/state';
+import { changed, map, onChange, onMoved, trimNow } from '../window/state';
 import { say } from '../window/dom';
 import { busy } from '../window/tools';
 import { KEYS, notInGame } from './engine';
@@ -51,7 +51,10 @@ function begin() {
   if (worker) return;
   worker = newWorker();
   worker.onmessage = ({ data: m }: MessageEvent<Out>) => {
-    if (m.t === 'map') waits = false;
+    if (m.t === 'map') {
+      waits = false;
+      sent = [0, 0];
+    }
     if (m.t === 'error') {
       stop();
       worker?.terminate();
@@ -61,9 +64,11 @@ function begin() {
       say(`The ball can not roll on this map. ${m.text}`, { bad: true });
     }
     if (m.t !== 'ball' || mode === 'off') return;
-    if (mode === 'play' && m.up) run.path.push([m.x, m.y]);
     if (ball.up && !m.up) popped = performance.now();
-    Object.assign(ball, m);
+    /* rolled on the map as it was before rows or columns came at the left or the top */
+    const [dx, dy] = [sent[0] + by[0], sent[1] + by[1]];
+    Object.assign(ball, m, { x: m.x + dx, y: m.y + dy, gates: m.gates.map(([x, y, s]) => [x + dx, y + dy, s]) });
+    if (mode === 'play' && m.up) run.path.push([ball.x, ball.y]);
     follow();
     redraw();
   };
@@ -79,8 +84,21 @@ function giveMap() {
   if (m === given || waits) return;
   given = m;
   waits = true;
-  send({ t: 'map', map: m });
+  send({ t: 'map', map: m, by });
+  sent = by;
+  by = [0, 0];
 }
+/* how far the map moved since the ball's worker got it, and with the one on its way there */
+let by: [number, number] = [0, 0],
+  sent: [number, number] = [0, 0];
+onMoved.push((dx, dy) => {
+  run.path = run.path.map(([x, y]) => [x + dx, y + dy]);
+  if (mode === 'off') return;
+  by = [by[0] + dx, by[1] + dy];
+  ball.x += dx;
+  ball.y += dy;
+  if (wasView) wasView = { ...wasView, x: wasView.x - dx * wasView.scale, y: wasView.y - dy * wasView.scale };
+});
 
 const FREE = '., xomn%()\u00b1rbRBYSTU[]p';
 /* the free tile nearest to a place */
@@ -118,6 +136,7 @@ export function go(how: 'roll' | 'play', where: { x: number; y: number } | 'red'
   Object.assign(ball, { vx: 0, vy: 0, up: true, flag: null, gates: [] });
   const from = mode;
   mode = how;
+  by = sent = [0, 0];
   giveMap();
   send({ t: 'go', x: ball.x, y: ball.y, team });
   if (how === 'play') run.path = [];
@@ -155,8 +174,9 @@ export function stop() {
 export const toggleRoll = () => (mode === 'off' ? go('roll') : stop());
 export function togglePlay() {
   if (mode === 'play') return stop();
-  const p = hover();
-  go('play', p ? { x: p[0] + 0.5, y: p[1] + 0.5 } : 'last');
+  const p = hover(),
+    [dx, dy] = trimNow(p);
+  go('play', p ? { x: p[0] + dx + 0.5, y: p[1] + dy + 0.5 } : 'last');
 }
 
 function frame(now: number) {

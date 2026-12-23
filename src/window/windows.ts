@@ -11,7 +11,7 @@ import { isShared, leave } from '../share/together';
 import { mapPicture, Tiles } from '../view/draw';
 import { setTemplates, templates } from './actions';
 import { btn, closeWindow, copyText, fill, give, h, openWindow, wrong } from './dom';
-import { closeTab, map, name, openTab, saveNow, set, state, tab } from './state';
+import { closeTab, name, openTab, outgoing, saveNow, set, state, tab } from './state';
 
 function thumb(m: MapDoc) {
   const c = h('canvas', { width: 420, height: 224 }),
@@ -40,9 +40,6 @@ interface Example {
   kind: string;
 }
 export function newMap() {
-  const w = h('input', { type: 'number', value: '36', min: '5', max: '200', 'aria-label': 'Width' }),
-    hh = h('input', { type: 'number', value: '22', min: '5', max: '200', 'aria-label': 'Height' });
-  const side = (f: HTMLInputElement) => Math.max(5, Math.min(200, Math.round(Number(f.value)) || 5));
   const start = (m: MapDoc) => {
     closeWindow();
     openTab({ ...m, j: { ...m.j, info: { ...m.j.info, name: store.freeName(String(m.j.info?.name ?? 'Untitled')) } } });
@@ -77,16 +74,15 @@ export function newMap() {
     h(
       'div',
       { className: 'row' },
-      h('label', {}, 'Width ', w),
-      h('label', {}, 'Height ', hh),
       btn(
         'Start with an empty map',
         () => {
           const s = store.setting('author') ?? '';
-          start(blank(side(w), side(hh), 'Untitled', s));
+          start(blank(36, 22, 'Untitled', s));
         },
         { className: 'main' },
       ),
+      h('span', { className: 'soft' }, 'There is no size to set: draw past an edge and the map grows.'),
     ),
     templates().length > 0 && h('h3', {}, 'Your templates'),
     own,
@@ -224,7 +220,7 @@ added.tell = () => myMaps();
 
 /* ---------- saving to files ---------- */
 export function saveWindow() {
-  const m = map(),
+  const m = outgoing(),
     from = based(m),
     f = fileName(m),
     bad = check(m).filter((n) => n.level === 'bad');

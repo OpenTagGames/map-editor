@@ -3,7 +3,7 @@
 import { at, exitOf, spawnsOf, targetsOf, unkey, marsOf, type MapDoc, type P } from '../map/map';
 import { isPortal } from '../map/pieces';
 import { drawThings, EMPTY, Tiles } from '../view/draw';
-import { map, onChange, state, tab, changed, type Kind } from './state';
+import { map, onChange, onMoved, state, tab, changed, type Kind } from './state';
 import { h } from './dom';
 
 export type G = CanvasRenderingContext2D;
@@ -22,6 +22,8 @@ export const hover = (): P | null => {
     m = map();
   return p && p[0] >= 0 && p[1] >= 0 && p[0] < m.w && p[1] < m.h ? [Math.floor(p[0]), Math.floor(p[1])] : null;
 };
+/* the tile under the pointer, also past the edges */
+export const under = (): P | null => pointer.at && [Math.floor(pointer.at[0]), Math.floor(pointer.at[1])];
 export const size = () => ({ w: width, h: height });
 export const toTiles = (e: { clientX: number; clientY: number }): [number, number] => {
   const r = canvas.getBoundingClientRect();
@@ -86,6 +88,12 @@ new ResizeObserver(() => {
   if (first) fit();
   else paint();
 }).observe(stage);
+
+onMoved.push((dx, dy) => {
+  if (pointer.at) pointer.at = [pointer.at[0] + dx, pointer.at[1] + dy];
+  flashing = flashing.map(([x, y]): P => [x + dx, y + dy]);
+  pan(-dx * view.scale, -dy * view.scale);
+});
 
 /* other parts can take a press before the tools do (the boost test) */
 export const beforeTools: ((p: P) => boolean)[] = [];

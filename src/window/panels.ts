@@ -27,7 +27,7 @@ import * as store from '../files/store';
 import { mapPicture, Tiles } from '../view/draw';
 import { flash, kindOf, stage, size, thingAt, view, center } from './canvas';
 import { btn, drawnFor, fill, h, icon, askText } from './dom';
-import { backTo, change, map, onChange, set, state, tab, type Kind } from './state';
+import { backTo, change, holdSize, map, onChange, set, sizeHeld, state, tab, type Kind } from './state';
 import {
   addStamp,
   changeAll,
@@ -386,6 +386,13 @@ function mapPane(m: MapDoc): (Node | null | false)[] {
     !!less && h('p', { className: 'note small' }, less),
     from && h('p', { className: 'soft small' }, `Based on ${said(from)}.`),
     h('h3', {}, 'Size'),
+    h(
+      'label',
+      { className: 'line', title: 'Off: the size you set by hand stays, and the map only grows' },
+      h('span', {}, 'Cut off empty edges'),
+      h('input', { type: 'checkbox', checked: !sizeHeld(), onchange: () => holdSize(!sizeHeld()) }),
+    ),
+    h('p', { className: 'soft small' }, `${m.w} by ${m.h} tiles. Draw past an edge and the map grows.${sizeHeld() ? '' : ' Empty edges go when you test, play or save.'}`),
     h('div', { className: 'row' }, w, h('span', {}, '\u00d7'), hh, btn('Change', go)),
     side('At the left', 1, 0, 0, 0),
     side('At the top', 0, 1, 0, 0),
@@ -791,7 +798,7 @@ let lateBody = 0;
 onChange((w) => {
   drawHead(state.pane);
   const show = () =>
-    drawBody(state.pane, state.picked, idOf(map()), bots.results.length, bots.left, bots.trouble, store.setting('stamps')?.length);
+    drawBody(state.pane, state.picked, sizeHeld(), idOf(map()), bots.results.length, bots.left, bots.trouble, store.setting('stamps')?.length);
   /* in the middle of a stroke the lists wait a moment, so drawing stays quick */
   clearTimeout(lateBody);
   if (w.map && !w.tab) lateBody = window.setTimeout(show, 120);

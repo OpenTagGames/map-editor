@@ -1,6 +1,8 @@
 /* What the editor holds: the open maps with their steps of undo, the tool, and what is picked. Everything else in
    window/ reads it from here and changes it through the functions here. */
 import { blank, type MapDoc, type Rect } from '../map/map';
+import { sized, trimBy } from '../map/auto-size';
+import type { Size } from '../map/slots';
 import type { Sym } from '../map/symmetry';
 import * as store from '../files/store';
 import { say, wrong } from './dom';
@@ -11,6 +13,8 @@ interface Step {
   map: MapDoc;
   name: string;
   at: number;
+  /* how many tiles right and down everything moves on the way to this map, when its size is another */
+  by?: [number, number];
 }
 export interface View {
   scale: number;
@@ -24,6 +28,7 @@ export interface Tab {
   redo: Step[];
   view: View | null;
   /* a map of somebody else is kept from its first change on */ kept: boolean;
+  /* changed since it was opened: only then is empty space round it cut off */ touched?: boolean;
 }
 
 export const state = {
@@ -77,9 +82,21 @@ export const name = () => store.nameOf(map());
 export const shared = {
   undo: null as null | ((back: boolean) => void),
   can: null as null | ((back: boolean) => boolean),
+  /* makes the shared map larger; false: not now */
+  grow: null as null | ((z: Size) => boolean),
 };
+/* told when everything on the map moved by dx, dy tiles because rows or columns came or went at the left or the top:
+   the view goes along, so the picture stays still, and so does whatever remembers a place on the map */
+export const onMoved: ((dx: number, dy: number) => void)[] = [];
+export function movedBy(dx: number, dy: number) {
+  if (!dx && !dy) return;
+  const r = state.picked;
+  if (r) state.picked = r.x + dx < 0 || r.y + dy < 0 ? null : { ...r, x: r.x + dx, y: r.y + dy };
+  for (const f of onMoved) f(dx, dy);
+}
 /* One change you can undo. same: goes on with the step before it (a slider, a stroke). */
-export function change(next: MapDoc, what: string, same = false) {
+/* by: rows and columns the map got or lost in it */
+export function change(next: MapDoc, what: string, same = false, by: Size | null = null) {
   const t = tab();
   if (next === t.map) return;
   if (!same || !t.undo.length) {
@@ -87,7 +104,14 @@ export function change(next: MapDoc, what: string, same = false) {
     if (t.undo.length > 300) t.undo.shift();
   }
   t.redo = [];
+  t.touched = true;
+  if (by) {
+    const s = t.undo[t.undo.length - 1],
+      [x, y] = s.by ?? [0, 0];
+    s.by = [x - by[0], y - by[1]];
+  }
   put(t, next);
+  if (by) movedBy(by[0], by[1]);
 }
 /* a change that is not a step of yours: somebody else's, or a stroke that still goes on */
 export function show(next: MapDoc, t = tab()) {
@@ -107,14 +131,48 @@ export function undo(back = true) {
     to = back ? t.redo : t.undo,
     s = from.pop();
   if (!s) return;
-  to.push({ map: t.map, name: s.name, at: Date.now() });
+  to.push({ map: t.map, name: s.name, at: Date.now(), ...(s.by && { by: [-s.by[0], -s.by[1]] }) });
+  if (s.by) state.picked = null;
   put(t, s.map);
+  if (s.by) movedBy(...s.by);
 }
 export const can = (back: boolean) => shared.can?.(back) ?? (back ? tab().undo : tab().redo).length > 0;
 /* back to the map before the step with this number */
 export function backTo(i: number) {
   for (let n = tab().undo.length - i; n > 0; n--) undo();
 }
+
+/* ---------- the size: by itself (map/auto-size.ts) ---------- */
+/* maps whose size somebody set by hand: they still grow, but nothing is cut off */
+const heldMaps = (): string[] => {
+  try {
+    const l = JSON.parse(store.setting('sizeHeld') ?? '[]') as unknown;
+    return Array.isArray(l) ? l.filter((k) => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+export const sizeHeld = () => heldMaps().includes(tab().id);
+export function holdSize(on: boolean) {
+  const rest = heldMaps().filter((k) => k !== tab().id);
+  store.setting('sizeHeld', JSON.stringify((on ? [...rest, tab().id] : rest).slice(-300)));
+  changed();
+}
+const cutAway = (keep: [number, number] | null = null): Size | null =>
+  tab().touched && !sizeHeld() ? trimBy(map(), state.sym, keep) : null;
+/* the empty outside goes, before a test, a game or a save; part of the last step of undo. Not while others draw on this
+   map: they may be about to use that space. keep: a tile that stays. Says how far everything moved. */
+export function trimNow(keep: [number, number] | null = null): [number, number] {
+  const z = shared.undo || tab().redo.length ? null : cutAway(keep);
+  if (!z) return [0, 0];
+  change(sized(map(), z), 'Size', true, z);
+  return [z[0], z[1]];
+}
+/* the map as it goes out to files, links and the test */
+export const outgoing = (): MapDoc => {
+  trimNow();
+  return sized(map(), cutAway());
+};
 
 /* ---------- saving: by itself, a moment after each change ---------- */
 const waiting = new Map<Tab, number>();

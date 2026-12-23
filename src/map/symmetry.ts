@@ -41,8 +41,9 @@ export interface Copy {
   swap: boolean;
   n: number;
 }
-/* the tile itself first, then its copies; a tile on the line is its own copy and is left once */
-export function copies(sym: Sym, w: number, h: number, x: number, y: number): Copy[] {
+/* the tile itself first, then its copies; a tile on the line is its own copy and is left once. past: also the copies
+   past the edges, for a map that grows */
+export function copies(sym: Sym, w: number, h: number, x: number, y: number, past = false): Copy[] {
   const out: Copy[] = [{ x, y, m: I, swap: false, n: 0 }];
   /* twice the way from the middle, so it stays a whole number */
   const cx = 2 * x - (w - 1),
@@ -52,7 +53,7 @@ export function copies(sym: Sym, w: number, h: number, x: number, y: number): Co
       Y = (m[2] * cx + m[3] * cy + h - 1) / 2;
     const qx = Math.floor(X),
       qy = Math.floor(Y);
-    if (qx < 0 || qy < 0 || qx >= w || qy >= h || out.some((c) => c.x === qx && c.y === qy)) return;
+    if ((!past && (qx < 0 || qy < 0 || qx >= w || qy >= h)) || out.some((c) => c.x === qx && c.y === qy)) return;
     out.push({ x: qx, y: qy, m, swap, n: i + 1 });
   });
   return out;

@@ -7,7 +7,6 @@ import {
   moved,
   paste,
   pieceAt,
-  resized,
   SIDE_MAX,
   SIDE_MIN,
   turned,
@@ -18,11 +17,46 @@ import {
 } from '../map/map';
 import { BY_ID, isSolid, isSlant } from '../map/pieces';
 import { copies, type Sym } from '../map/symmetry';
+import { growBy, sized } from '../map/auto-size';
+import type { Size } from '../map/slots';
 import { checked } from '../files/pair';
 import { setting } from '../files/store';
-import { change, map, set, state, changed } from './state';
-import { flash, hover, redraw } from './canvas';
+import { change, holdSize, map, set, shared, state, changed, movedBy } from './state';
+import { flash, redraw, under } from './canvas';
 import { say } from './dom';
+
+/* ---------- a map that grows ---------- */
+let told = 0;
+/* The map with room for `cells`, some of them past its edges, and by how much it grew. Nothing is on the screen yet. */
+export function roomFor(cells: readonly P[]): { m: MapDoc; z: Size | null } {
+  const m = map(),
+    { z, short } = growBy(m, cells, state.sym);
+  if (short && performance.now() - told > 4000) {
+    told = performance.now();
+    say(`The map can not get larger here: ${SIDE_MAX} tiles wide and high is the most.`, { bad: true });
+  }
+  return { m: sized(m, z), z };
+}
+/* the change `next`, made on a map that roomFor() gave: one step of undo with the growing. false: nothing changed */
+export function changeIn(next: MapDoc, room: { m: MapDoc; z: Size | null }, what: string, same = false): boolean {
+  if (next === room.m) return false;
+  const { z } = room;
+  if (z && shared.undo) {
+    if (!shared.grow?.(z)) {
+      say('The shared map can get larger when it is open. Try again in a moment.', { bad: true });
+      return false;
+    }
+    movedBy(z[0], z[1]);
+    change(next, what, same);
+  } else change(next, what, same, z);
+  return true;
+}
+/* the tiles of a copied part that hold something, at their place on the map */
+export const filled = (part: MapDoc, ox: number, oy: number): P[] => {
+  const l: P[] = [];
+  for (let y = 0; y < part.h; y++) for (let x = 0; x < part.w; x++) if (at(part, x, y) !== ' ') l.push([ox + x, oy + y]);
+  return l;
+};
 
 /* a copied part on its way to its place: it hangs on the pointer until you click */
 export interface Floating {
@@ -61,12 +95,15 @@ export const pasteIt = () => {
 };
 export function place(again = false) {
   const f = floating.now,
-    p = hover();
+    p = under();
   if (!f || !p) return;
-  const e = new Edit(map()),
-    [x, y] = f.at(p);
+  let [x, y] = f.at(p);
+  const room = roomFor(filled(f.map, x, y)),
+    e = new Edit(room.m);
+  x += room.z?.[0] ?? 0;
+  y += room.z?.[1] ?? 0;
   paste(e, f.map, x, y);
-  change(e.done(), 'Paste');
+  if (!changeIn(e.done(), room, 'Paste') && room.z) return;
   if (again) return;
   floating.now = null;
   set('picked', within({ x, y, w: f.map.w, h: f.map.h }));
@@ -129,18 +166,22 @@ export function turn(t: Turn) {
     }
     return;
   }
-  const part = turned(cut(m, r), t),
-    e = new Edit(m);
+  const part = turned(cut(m, r), t);
+  let x = r.x + Math.floor((r.w - part.w) / 2),
+    y = r.y + Math.floor((r.h - part.h) / 2);
+  const room = roomFor(filled(part, x, y)),
+    [dx, dy] = room.z ?? [0, 0],
+    e = new Edit(room.m);
+  x += dx;
+  y += dy;
   for (let y = r.y; y < r.y + r.h; y++)
     for (let x = r.x; x < r.x + r.w; x++) {
-      e.set(x, y, BY_ID.floor);
-      e.dropSpawn(x, y);
-      e.dropMars(x, y);
+      e.set(x + dx, y + dy, BY_ID.floor);
+      e.dropSpawn(x + dx, y + dy);
+      e.dropMars(x + dx, y + dy);
     }
-  const x = r.x + Math.floor((r.w - part.w) / 2),
-    y = r.y + Math.floor((r.h - part.h) / 2);
   paste(e, part, x, y);
-  change(e.done(), 'Turn');
+  if (!changeIn(e.done(), room, 'Turn')) return;
   set('picked', within({ x, y, w: part.w, h: part.h }));
 }
 export function fillPicked() {
@@ -210,8 +251,10 @@ export function resize(l: number, t: number, r: number, b: number) {
     h = m.h + t + b;
   if (w < SIDE_MIN || h < SIDE_MIN || w > SIDE_MAX || h > SIDE_MAX)
     return say(`A map is between ${SIDE_MIN} and ${SIDE_MAX} tiles wide and high.`, { bad: true });
+  /* a size set by hand stays: nothing is cut off this map from now on */
+  holdSize(true);
   if (resizing.with) return resizing.with([l, t, r, b]);
-  change(resized(m, l, t, r, b), 'Size');
+  change(sized(m, [l, t, r, b]), 'Size', false, [l, t, r, b]);
 }
 /* a row or column inside the map: the new one is a copy of the one beside it, without its pieces */
 export function insertLine(row: boolean, i: number) {
@@ -250,8 +293,13 @@ export function trim() {
         t = Math.min(t, y);
         b = Math.max(b, y);
       }
-  if (r < 0 || (!l && !t && r === m.w - 1 && b === m.h - 1)) return say('There is no empty space around this map.');
+  if (r < 0 || (!l && !t && r === m.w - 1 && b === m.h - 1)) {
+    holdSize(false);
+    return say('There is no empty space around this map.');
+  }
   resize(-l, -t, r + 1 - m.w, b + 1 - m.h);
+  /* and from now on by itself again */
+  holdSize(false);
 }
 
 /* ---------- symmetry of a whole map ---------- */

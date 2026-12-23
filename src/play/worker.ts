@@ -21,7 +21,7 @@ export interface GameResult {
 }
 export type In =
   | { t: 'load'; address: string }
-  | { t: 'map'; map: MapDoc }
+  | { t: 'map'; map: MapDoc; by: [number, number] }
   | { t: 'go'; x: number; y: number; team: number }
   | { t: 'keys'; keys: number; ms: number }
   | { t: 'boost'; map: MapDoc; x: number; y: number }
@@ -66,7 +66,8 @@ function place(x: number, y: number) {
   before = [x, y];
   gone = 0;
 }
-function takeMap(next: MapDoc) {
+/* by: how far everything on it moved since the last one */
+function takeMap(next: MapDoc, by: [number, number]) {
   const fresh = new Room(forGame(next)),
     was = state?.balls[0];
   room?.free();
@@ -74,7 +75,12 @@ function takeMap(next: MapDoc) {
   map = next;
   if (!was) return;
   const flag = null,
-    [x, y, vx, vy, angle, spin] = was[11];
+    [x0, y0, vx, vy, angle, spin] = was[11],
+    go = ([x, y]: [number, number]): [number, number] => [x + by[0], y + by[1]],
+    [x, y] = go([x0, y0]);
+  before = go(before);
+  start = go(start);
+  trail = trail.map(go);
   const [s] = room.read();
   state = {
     ...s,
@@ -202,7 +208,7 @@ page.onmessage = async ({ data: m }) => {
     }
     await ready;
     if (m.t === 'map') {
-      takeMap(m.map);
+      takeMap(m.map, m.by);
       page.postMessage({ t: 'map' });
     }
     if (m.t === 'go') {

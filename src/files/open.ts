@@ -1,7 +1,7 @@
 /* Files, links and pasted text: what comes in and what goes out. */
 import { at, based, marked, unkey, type MapDoc, type PairJson } from '../map/map';
 import { diff, nothing } from '../map/slots';
-import { change, map, openTab } from '../window/state';
+import { change, map, openTab, outgoing } from '../window/state';
 import { closeWindow, copyText, give, h, say, wrong } from '../window/dom';
 import { hasCopy, partFrom, pasteIt } from '../window/select';
 import { readMapsFile, writeMapsFile } from './maps-file';
@@ -142,7 +142,7 @@ async function addAll(file: File) {
 
 /* ---------- a map in a link ---------- */
 export async function copyLink() {
-  const url = `${location.origin}${location.pathname}#m=${await toLink(map())}`;
+  const url = `${location.origin}${location.pathname}#m=${await toLink(outgoing())}`;
   if (url.length > 32000) return say('This map is too big for a link. Save the files instead.');
   await copyText(
     url,

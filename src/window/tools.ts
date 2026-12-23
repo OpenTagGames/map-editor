@@ -1,12 +1,12 @@
 /* The tools: what a press, a drag and a release on the map do. Each finished action is one step of undo. */
-import { at, Edit, exitOf, gateAt, gateGroup, key, moveParts, pieceAt, type MapDoc, type P, type Rect } from '../map/map';
+import { at, cut, Edit, exitOf, gateAt, gateGroup, key, moveParts, pieceAt, type MapDoc, type P, type Rect } from '../map/map';
 import { BY_C, BY_ID, canWire, fitSlant, GATES, isPortal, isSolid, swapGate, swapTile, turnTile, type Piece } from '../map/pieces';
 import { copies, type Copy } from '../map/symmetry';
 import { drawPiece } from '../view/draw';
-import { beforeTools, canvas, hover, kindOf, overlay, pan, pointer, redraw, thingAt, toTiles, view, zoom } from './canvas';
-import { change, changed, map, set, state, type Tool } from './state';
+import { beforeTools, canvas, hover, kindOf, overlay, pan, pointer, redraw, thingAt, toTiles, under, view, zoom } from './canvas';
+import { change, changed, map, onMoved, set, state, type Tool } from './state';
 import { closeMenu, say } from './dom';
-import { floating, place, type Floating } from './select';
+import { changeIn, filled, floating, place, roomFor, type Floating } from './select';
 import { openTileMenu } from './menus';
 import { setting } from '../files/store';
 
@@ -205,22 +205,37 @@ const clip = (r: Rect): Rect | null => {
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 };
 
+/* the map with room for what is drawn; the eraser and empty space never make it larger */
+const roomTo = (cells: P[], erase: boolean) =>
+  erase || state.piece === 'empty' ? { m: map(), z: null } : roomFor(cells);
 function stroke(d: Extract<Drag, { kind: 'stroke' }>, to: P) {
-  const e = new Edit(map()),
-    p = BY_ID[state.piece];
-  for (const c of lineOf(d.last, to))
-    for (const q of d.erase || !p.thing ? brush(c) : [c]) {
-      if (d.erase) wipe(e, q[0], q[1], d.empty);
-      else put(e, q[0], q[1], p);
-      if (e.get(...q)) d.box = grown(d.box, q);
-    }
-  const next = e.done();
-  if (next !== map()) {
-    change(next, d.erase ? 'Erase' : p.name, !d.first);
-    d.first = false;
+  const p = BY_ID[state.piece],
+    cells = lineOf(d.last, to).flatMap((c) => (d.erase || !p.thing ? brush(c) : [c])),
+    room = roomTo(cells, d.erase),
+    [dx, dy] = room.z ?? [0, 0],
+    e = new Edit(room.m);
+  for (const q of cells) {
+    if (d.erase) wipe(e, q[0], q[1], d.empty);
+    else put(e, q[0] + dx, q[1] + dy, p);
+    if (e.get(q[0] + dx, q[1] + dy)) d.box = grown(d.box, q);
   }
+  /* before the change: where the map grows, this moves with it (onMoved below) */
   d.last = to;
+  if (changeIn(e.done(), room, d.erase ? 'Erase' : p.name, !d.first)) d.first = false;
 }
+onMoved.push((dx, dy) => {
+  const go = ([x, y]: P): P => [x + dx, y + dy],
+    rect = (r: Rect): Rect => ({ ...r, x: r.x + dx, y: r.y + dy });
+  from &&= go(from);
+  loose &&= go(loose);
+  if (drag?.kind === 'stroke') {
+    drag.last = go(drag.last);
+    drag.box &&= rect(drag.box);
+  } else if (drag && drag.kind !== 'pan') {
+    drag.from = go(drag.from);
+    if (drag.kind === 'move') drag.r = rect(drag.r);
+  }
+});
 export function pickPiece(id: string) {
   state.piece = id;
   if (!['paint', 'line', 'box', 'outline', 'fill'].includes(state.tool)) state.tool = 'paint';
@@ -258,7 +273,7 @@ function down(e: PointerEvent) {
     return;
   }
   const right = e.button === 2;
-  if (!right && on && beforeTools.some((f) => f(p))) return;
+  if (!right && beforeTools.some((f) => f(p))) return;
   const { tool } = state;
   if (tool === 'pointer') {
     state.pane = 'picked';
@@ -290,7 +305,8 @@ function down(e: PointerEvent) {
     redraw();
     return;
   }
-  if (tool === 'fill' && on) {
+  if (tool === 'fill') {
+    if (!on) return;
     const edit = new Edit(m);
     for (const q of same(m, p))
       if (right) wipe(edit, ...q, false);
@@ -344,16 +360,18 @@ function up(e: PointerEvent) {
   const d = drag;
   drag = null;
   if (!d) return;
-  const p = cell(e),
-    m = map();
+  const p = cell(e);
   if (d.kind === 'shape') {
-    const edit = new Edit(m),
-      l = shape(d.erase ? 'box' : state.tool, d.from, p);
-    for (const q of l)
-      if (d.erase) wipe(edit, ...q, e.altKey);
-      else put(edit, ...q, BY_ID[state.piece]);
-    change(edit.done(), d.erase ? 'Erase' : BY_ID[state.piece].name);
-    if (state.pickAfter && !d.erase) set('picked', clip(rectOf(d.from, p)));
+    const l = shape(d.erase ? 'box' : state.tool, d.from, p),
+      room = roomTo(l, d.erase),
+      [dx, dy] = room.z ?? [0, 0],
+      edit = new Edit(room.m);
+    for (const [x, y] of l)
+      if (d.erase) wipe(edit, x, y, e.altKey);
+      else put(edit, x + dx, y + dy, BY_ID[state.piece]);
+    const drawn = changeIn(edit.done(), room, d.erase ? 'Erase' : BY_ID[state.piece].name);
+    if (state.pickAfter && !d.erase && (drawn || !room.z))
+      set('picked', clip(rectOf([d.from[0] + dx, d.from[1] + dy], [p[0] + dx, p[1] + dy])));
   }
   if (d.kind === 'stroke' && !d.erase) {
     if (BY_ID[state.piece].c && isPortal(BY_ID[state.piece].c)) newPortal(d.last);
@@ -366,28 +384,36 @@ function up(e: PointerEvent) {
 /* the picked area to another place; its wires and portals go with it */
 export function moveArea(r: Rect, dx: number, dy: number) {
   const m = map(),
-    e = new Edit(m),
-    parts = copies(state.sym, m.w, m.h, r.x, r.y).map((c) => {
+    all = copies(state.sym, m.w, m.h, r.x, r.y).map((c) => {
       const [x2, y2] = (() => {
-        const q = copies(state.sym, m.w, m.h, r.x + r.w - 1, r.y + r.h - 1).find((z) => z.n === c.n);
+        const q = copies(state.sym, m.w, m.h, r.x + r.w - 1, r.y + r.h - 1).find((k) => k.n === c.n);
         return q ? [q.x, q.y] : [c.x, c.y];
       })();
       return { r: rectOf([c.x, c.y], [x2, y2]), dx: c.m[0] * dx + c.m[1] * dy, dy: c.m[2] * dx + c.m[3] * dy };
     });
   /* a part that meets its own twin moves alone */
-  const meets = parts.some((a, i) =>
-    parts.some((b, k) => k > i && a.r.x < b.r.x + b.r.w && b.r.x < a.r.x + a.r.w && a.r.y < b.r.y + b.r.h && b.r.y < a.r.y + a.r.h),
+  const meets = all.some((a, i) =>
+    all.some((b, k) => k > i && a.r.x < b.r.x + b.r.w && b.r.x < a.r.x + a.r.w && a.r.y < b.r.y + b.r.h && b.r.y < a.r.y + a.r.h),
   );
-  moveParts(e, meets ? parts.slice(0, 1) : parts);
-  change(e.done(), 'Move');
-  set('picked', clip({ ...r, x: r.x + dx, y: r.y + dy }));
+  const parts = meets ? all.slice(0, 1) : all,
+    room = roomFor(parts.flatMap((q) => filled(cut(m, q.r), q.r.x + q.dx, q.r.y + q.dy))),
+    [l, t] = room.z ?? [0, 0],
+    e = new Edit(room.m);
+  moveParts(
+    e,
+    parts.map((q) => ({ ...q, r: { ...q.r, x: q.r.x + l, y: q.r.y + t } })),
+  );
+  if (!changeIn(e.done(), room, 'Move') && room.z) return;
+  set('picked', clip({ ...r, x: r.x + dx + l, y: r.y + dy + t }));
 }
 
 /* ---------- mouse, pen and fingers ---------- */
 const fingers = new Map<number, [number, number]>();
 let pinch = 0,
   middle: [number, number] = [0, 0],
-  press = 0;
+  press = 0,
+  /* a finger put down beside the map: it draws there only when no second finger follows */
+  later: PointerEvent | null = null;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
   closeMenu();
@@ -400,7 +426,7 @@ canvas.addEventListener('pointerdown', (e) => {
     if (fingers.size === 2) {
       /* the second finger: what the first one began is dropped, and both move the map */
       const [a, b] = [...fingers.values()];
-      drag = null;
+      drag = later = null;
       pinch = Math.hypot(a[0] - b[0], a[1] - b[1]);
       middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       return;
@@ -413,7 +439,8 @@ canvas.addEventListener('pointerdown', (e) => {
       }
     }, 550);
   }
-  if (fingers.size < 2) down(e);
+  if (e.pointerType === 'touch' && !at(map(), ...cell(e))) later = e;
+  else if (fingers.size < 2) down(e);
 });
 canvas.addEventListener('pointermove', (e) => {
   if (fingers.has(e.pointerId)) {
@@ -432,18 +459,25 @@ canvas.addEventListener('pointermove', (e) => {
       return;
     }
   }
+  if (later) {
+    if (Math.hypot(e.clientX - later.clientX, e.clientY - later.clientY) <= 8) return;
+    down(later);
+    later = null;
+  }
   move(e);
 });
 const lift = (e: PointerEvent) => {
   clearTimeout(press);
   const two = fingers.size > 1;
   fingers.delete(e.pointerId);
+  if (later && !two) down(later);
+  later = null;
   if (!two) up(e);
 };
 canvas.addEventListener('pointerup', lift);
 canvas.addEventListener('pointercancel', (e) => {
   fingers.delete(e.pointerId);
-  drag = null;
+  drag = later = null;
   redraw();
 });
 canvas.addEventListener('pointerleave', () => {
@@ -483,7 +517,7 @@ overlay((g, m, s) => {
     g.lineWidth = 1.6 / s;
     for (const [x, y] of c) g.strokeRect(x, y, 1, 1);
   };
-  if (floating.now) return drawFloating(g, floating.now, p);
+  if (floating.now) return drawFloating(g, floating.now, under());
   if (from) {
     ring(gateGroup(m, ...from), '#ffd23f');
     const q = pointer.at;
@@ -514,37 +548,42 @@ overlay((g, m, s) => {
     return;
   }
   const { tool } = state,
-    piece = BY_ID[state.piece];
+    piece = BY_ID[state.piece],
+    /* past the edges too, where the map would grow */
+    past = piece.id !== 'empty' && !(drag?.kind === 'shape' && drag.erase);
   if (drag?.kind === 'shape') {
-    const here = pointer.at && ([Math.floor(pointer.at[0]), Math.floor(pointer.at[1])] as P);
+    const here = under();
     if (!here) return;
     g.globalAlpha = 0.65;
     for (const q of shape(drag.erase ? 'box' : tool, drag.from, here))
-      for (const c of copies(state.sym, m.w, m.h, ...q))
-        if (at(m, c.x, c.y)) one(drag.erase ? BY_ID.floor : twin(piece.auto ? BY_ID.w7 : piece, c), c.x, c.y);
+      for (const c of copies(state.sym, m.w, m.h, ...q, past))
+        if (past || at(m, c.x, c.y)) one(drag.erase ? BY_ID.floor : twin(piece.auto ? BY_ID.w7 : piece, c), c.x, c.y);
     return;
   }
-  if (!p || drag || tool === 'pointer') {
-    if (p && tool === 'pointer' && !drag) ring([p], 'rgba(255,255,255,.35)');
+  if (drag) return;
+  if (tool === 'pointer') {
+    if (p) ring([p], 'rgba(255,255,255,.35)');
     return;
   }
+  const to = past && tool !== 'erase' && tool !== 'pick' && tool !== 'wire' && tool !== 'fill' ? under() : p;
+  if (!to) return;
   if (tool === 'erase') {
-    ring(brush(p), '#ff8c9b');
+    ring(brush(to), '#ff8c9b');
     return;
   }
   if (tool === 'pick' || tool === 'wire') {
-    ring([p], '#ffd23f');
+    ring([to], '#ffd23f');
     return;
   }
   g.globalAlpha = 0.55;
-  for (const q of tool === 'paint' && !piece.thing ? brush(p) : [p])
-    for (const c of copies(state.sym, m.w, m.h, ...q))
-      if (at(m, c.x, c.y)) {
+  for (const q of tool === 'paint' && !piece.thing ? brush(to) : [to])
+    for (const c of copies(state.sym, m.w, m.h, ...q, past))
+      if (past || at(m, c.x, c.y)) {
         const shown = piece.auto ? BY_C[fitSlant((dx, dy) => isSolid(at(m, q[0] + dx, q[1] + dy)))] : piece;
         one(twin(shown, c), c.x, c.y);
       }
   g.globalAlpha = 1;
-  ring([p], 'rgba(255,255,255,.6)');
+  ring([to], 'rgba(255,255,255,.6)');
 });
 function drawFloating(g: CanvasRenderingContext2D, f: Floating, p: P | null) {
   if (!p) return;
